@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PEA TOU Billing Insights, OCR Scanner & Methodology</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    
+    <style>
+        /* --- ตัวแปรควบคุมโทนสีระบบ (Premium Theme Settings) --- */
+        :root {
+            --pea-purple: #7b1fa2;       /* สีม่วงหลักของ PEA */
+            --pea-purple-light: #f3e5f5; /* สีม่วงอ่อนสำหรับพื้นหลังการ์ด */
+            --gradient-accent: linear-gradient(135deg, #7b1fa2, #e91e63); /* ไล่เฉดม่วง-ชมพูพรีเมียม */
+            --slate-dark: #1e293b;       /* สีตัวอักษรหลัก */
+            --slate-muted: #64748b;      /* สีตัวอักษรรอง */
+            --bg-global: #f8fafc;        /* สีพื้นหลังเว็บ */
+            --card-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+            --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Sarabun', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-global);
+            color: var(--slate-dark);
+            margin: 0;
+            padding: 40px 16px;
+            line-height: 1.6;
+        }
+
+        .app-container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        /* --- ส่วนหัวเว็บไซต์ (Branding Header) --- */
+        .app-header {
+            text-align: center;
+            margin-bottom: 35px;
+        }
+
+        .app-header h1 {
+            background: var(--gradient-accent);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-size: 32px;
+            font-weight: 700;
+            margin: 0 0 8px 0;
+        }
+
+        .app-header p {
+            color: var(--slate-muted);
+            font-size: 16px;
+            margin: 0;
+        }
+
+        /* --- รูปแบบของการ์ดเนื้อหา (Premium Card) --- */
+        .glass-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 20px;
+            padding: 35px;
+            box-shadow: var(--card-shadow);
+            margin-bottom: 25px;
+            transition: var(--transition-smooth);
+        }
+
+        .card-heading {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--pea-purple);
+            margin-top: 0;
+            margin-bottom: 25px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border-bottom: 2px solid #f1f5f9;
+            padding-bottom: 12px;
+        }
+
+        /* --- ส่วนอัปโหลดไฟล์บิลค่าไฟฟ้า (OCR Drop Zone) --- */
+        .ocr-upload-zone {
+            border: 2px dashed #cbd5e1;
+            background: #f8fafc;
+            border-radius: 14px;
+            padding: 40px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: var(--transition-smooth);
+        }
+
+        .ocr-upload-zone:hover {
+            border-color: var(--pea-purple);
+            background: var(--pea-purple-light);
+        }
+
+        .ocr-upload-zone svg {
+            stroke: var(--pea-purple);
+            margin-bottom: 12px;
+        }
+
+        .ocr-upload-zone p {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 500;
+        }
+
+        .ocr-upload-zone span {
+            font-size: 13px;
+            color: var(--slate-muted);
+            display: block;
+            margin-top: 4px;
+        }
+
+        #billScanner { display: none; }
+
+        #previewContainer {
+            margin-top: 20px;
+            display: none;
+            text-align: center;
+        }
+
+        #previewImage {
+            max-width: 140px;
+            border-radius: 10px;
+            border: 3px solid #fff;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        .status-pill {
+            display: inline-block;
+            margin-top: 15px;
+            padding: 6px 18px;
+            border-radius: 30px;
+            font-size: 13px;
+            font-weight: 600;
+            background: #e2e8f0;
+            color: #334155;
+        }
+
+        /* --- ระบบอินพุตฟอร์ม (Grid & Layout) --- */
+        .form-grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .form-control {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .form-control label {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--slate-muted);
+            margin-bottom: 6px;
+            letter-spacing: 0.5px;
+        }
+
+        .form-control input, .form-control select {
+            padding: 12px 16px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            font-size: 15px;
+            color: var(--slate-dark);
+            background-color: #fff;
+            transition: var(--transition-smooth);
+        }
+
+        .form-control input:focus, .form-control select:focus {
+            outline: none;
+            border-color: var(--pea-purple);
+            box-shadow: 0 0 0 4px rgba(123, 31, 162, 0.12);
+        }
+
+        .btn-calc {
+            background: var(--gradient-accent);
+            color: #ffffff;
+            border: none;
+            border-radius: 12px;
+            padding: 16px 24px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 14px rgba(123, 31, 162, 0.3);
+            transition: var(--transition-smooth);
+        }
+
+        .btn-calc:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(123, 31, 162, 0.4);
+        }
+
+        /* --- ตารางสรุปผลลัพธ์ --- */
+        .result-section {
+            display: none;
+            animation: fadeIn 0.4s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .responsive-table {
+            width: 100%;
+            overflow-x: auto;
+            margin-top: 10px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 14px;
+        }
+
+        th {
+            background-color: #f8fafc;
+            color: var(--slate-muted);
+            font-weight: 600;
+            padding: 16px;
+            border-bottom: 2px solid #edf2f7;
+        }
+
+        td {
+            padding: 16px;
+            border-bottom: 1px solid #edf2f7;
+            color: var(--slate-dark);
+        }
+
+        .text-right { text-align: right; }
+        .font-medium { font-weight: 500; }
+
+        .highlight-row {
+            font-weight: 600;
+            background-color: #faf5ff;
+            color: var(--pea-purple);
+        }
+
+        .invoice-total-banner {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 30px;
+            padding: 24px;
+            background: linear-gradient(135deg, #f0fdf4, #dcfce7);
+            border: 1px solid #bbf7d0;
+            border-radius: 14px;
+        }
+
+        .invoice-total-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #166534;
+        }
+
+        .invoice-total-value {
+            font-size: 32px;
+            font-weight: 700;
+            color: #15803d;
+        }
+
+        .section-divider {
+            border: 0;
+            height: 1px;
+            background: #e2e8f0;
+            margin: 25px 0;
+        }
+
+        /* --- ส่วนอธิบายวิธีการคิดคำนวณ (Formula Box) --- */
+        .formula-card {
+            background-color: #fdfdfd;
+            border-left: 5px solid #3498db;
+        }
+        
+        .formula-block {
+            background-color: #f1f5f9;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 14px;
+            margin: 10px 0 20px 0;
+            overflow-x: auto;
+            color: #0f172a;
+            border: 1px solid #e2e8f0;
+        }
+
+        .step-title {
+            font-weight: 600;
+            color: #2c3e50;
+            margin-top: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .step-badge {
+            background-color: #3498db;
+            color: white;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 12px;
+        }
+    </style>
+</div >
+</head>
+<body>
+
+<div class="app-container">
+    
+    <div class="app-header">
+        <h1>ระบบคำนวณ สแกนบิล และแสดงวิธีคิดค่าไฟฟ้า TOU</h1>
+        <p>โครงสร้างแบบแจกแจงสูตรคำนวณตามมาตรฐานการไฟฟ้าส่วนภูมิภาค (PEA)</p>
+    </div>
+
+    <div class="glass-card">
+        <div class="card-heading">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+            1. สแกนบิลอัตโนมัติด้วย AI
+        </div>
+        <div class="ocr-upload-zone" onclick="document.getElementById('billScanner').click()">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+            <p>คลิกเพื่อเลือกไฟล์รูปภาพบิลค่าไฟฟ้าเพื่อดึงตัวเลข</p>
+            <span>รองรับไฟล์รูปถ่ายบิลค่าไฟฟ้าตรงๆ ชัดเจน (.JPG, .PNG)</span>
+            <input type="file" id="billScanner" accept="image/*" onchange="processBillOCR(event)">
+        </div>
+        <div id="previewContainer">
+            <img id="previewImage" alt="ตัวอย่างบิลค่าไฟที่นำเข้า">
+            <br>
+            <div id="statusMessage" class="status-pill">สแตนด์บายเพื่อสแกน</div>
+        </div>
+    </div>
+    
+    <form id="billingForm">
+        <div class="glass-card">
+            <div class="card-heading">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                2. ข้อมูลดิบและอัตราสำหรับคำนวณ
+            </div>
+            
+            <div class="form-control" style="margin-bottom: 25px;">
+                <label for="userType">ประเภทผู้ใช้ไฟฟ้า</label>
+                <select id="userType">
+                    <option value="TOU-3.2">กิจการขนาดใหญ่ (TOU 3.2 - แรงดัน 22-33 กิโลโวลต์)</option>
+                    <option value="TOU-3.1">กิจการขนาดใหญ่ (TOU 3.1 - แรงดัน 69 กิโลโวลต์ขึ้นไป)</option>
+                    <option value="TOU-3.3">กิจการขนาดใหญ่ (TOU 3.3 - แรงดันต่ำกว่า 22 กิโลโวลต์)</option>
+                    <option value="TOU-2">กิจการขนาดกลาง (TOU 2)</option>
+                </select>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-control">
+                    <label for="onPeakUnits">หน่วยไฟฟ้า On-Peak (kWh)</label>
+                    <input type="number" id="onPeakUnits" value="18450">
+                </div>
+                <div class="form-control">
+                    <label for="onPeakPrice">อัตรา On-Peak (บาท/หน่วย)</label>
+                    <input type="number" id="onPeakPrice" step="0.0001" value="4.1839">
+                </div>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-control">
+                    <label for="offPeakUnits">หน่วยไฟฟ้า Off-Peak (kWh)</label>
+                    <input type="number" id="offPeakUnits" value="29100">
+                </div>
+                <div class="form-control">
+                    <label for="offPeakPrice">อัตรา Off-Peak (บาท/หน่วย)</label>
+                    <input type="number" id="offPeakPrice" step="0.0001" value="2.6037">
+                </div>
+            </div>
+
+            <hr class="section-divider">
+
+            <div class="form-grid-2">
+                <div class="form-control">
+                    <label for="maxDemand">ความต้องการพลังงานสูงสุด - Max Demand (kW)</label>
+                    <input type="number" id="maxDemand" value="145">
+                </div>
+                <div class="form-control">
+                    <label for="demandPrice">อัตรา Demand Charge (บาท/kW)</label>
+                    <input type="number" id="demandPrice" step="0.01" value="132.93">
+                </div>
+            </div>
+
+            <div class="form-grid-2">
+                <div class="form-control">
+                    <label for="serviceCharge">ค่าบริการรายเดือน (บาท)</label>
+                    <input type="number" id="serviceCharge" step="0.01" value="312.24">
+                </div>
+                <div class="form-control">
+                    <label for="ftRate">อัตราค่าไฟฟ้าผันแปร Ft (บาท/หน่วย)</label>
+                    <input type="number" id="ftRate" step="0.0001" value="0.3972">
+                </div>
+            </div>
+
+            <div class="action-button-wrapper">
+                <button type="button" class="btn-calc" onclick="calculateElectricityBill()">
+                    📊 เริ่มประมวลผลและแจกแจงวิธีคิด
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <div id="resultBox" class="glass-card result-section">
+        <div class="card-heading" style="color: #16a34a; border-color: #bbf7d0;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            3. ตารางผลการคำนวณสุทธิ
+        </div>
+        <div class="responsive-table">
+            <table>
+                <thead>
+                    <tr>
+                        <th>รายการแจกแจง</th>
+                        <th>ฐานปริมาณหน่วย</th>
+                        <th>อัตราคำนวณ</th>
+                        <th class="text-right">จำนวนเงินสุทธิ (บาท)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>ค่าพลังงานไฟฟ้าช่วง On-Peak</td>
+                        <td id="resOnPeakUnits"></td>
+                        <td id="resOnPeakPrice"></td>
+                        <td id="resOnPeakTotal" class="text-right font-medium"></td>
+                    </tr>
+                    <tr>
+                        <td>ค่าพลังงานไฟฟ้าช่วง Off-Peak</td>
+                        <td id="resOffPeakUnits"></td>
+                        <td id="resOffPeakPrice"></td>
+                        <td id="resOffPeakTotal" class="text-right font-medium"></td>
+                    </tr>
+                    <tr class="highlight-row">
+                        <td>รวมยอดค่าพลังงานไฟฟ้าสะสมทั้งหมด</td>
+                        <td id="resTotalUnits"></td>
+                        <td>-</td>
+                        <td id="resEnergyChargeTotal" class="text-right"></td>
+                    </tr>
+                    <tr>
+                        <td>ค่าความต้องการพลังงานไฟฟ้าสูงสุด (Demand Charge)</td>
+                        <td id="resMaxDemand"></td>
+                        <td id="resDemandPrice"></td>
+                        <td id="resDemandTotal" class="text-right font-medium"></td>
+                    </tr>
+                    <tr>
+                        <td>ค่าบริการรายเดือน</td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td id="resServiceCharge" class="text-right font-medium"></td>
+                    </tr>
+                    <tr>
+                        <td>ค่าไฟฟ้าผันแปรอัตโนมัติ (Ft)</td>
+                        <td id="resFtUnits"></td>
+                        <td id="resFtRate"></td>
+                        <td id="resFtTotal" class="text-right font-medium"></td>
+                    </tr>
+                    <tr class="highlight-row" style="background-color: #f1f5f9; color: var(--slate-dark);">
+                        <td colspan="3">ยอดรวมค่าไฟฟ้าก่อนคิดภาษีมูลค่าเพิ่ม (Subtotal)</td>
+                        <td id="resSubTotal" class="text-right"></td>
+                    </tr>
+                    <tr>
+                        <td colspan="3">ภาษีมูลค่าเพิ่ม (VAT 7%)</td>
+                        <td>-</td>
+                        <td id="resVat" class="text-right font-medium"></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="invoice-total-banner">
+            <div class="invoice-total-title">ยอดรวมค่าไฟฟ้าทั้งสิ้นที่ต้องชำระ (Grand Total)</div>
+            <div class="invoice-total-value">฿ <span id="resGrandTotal">0.00</span></div>
+        </div>
+    </div>
+
+    <div id="methodologyBox" class="glass-card formula-card result-section">
+        <div class="card-heading" style="color: #3498db; border-color: #93c5fd;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+            4. เอกสารแจกแจงแสดงวิธีคิดคำนวณ (Methodology Breakdown)
+        </div>
+        
+        <div class="step-title"><span class="step-badge">ขั้นตอนที่ 1</span> การคำนวณค่าพลังงานไฟฟ้า (Energy Charge)</div>
+        <p>แยกคิดตามกิจกรรมการใช้ไฟฟ้าในแต่ละช่วงเวลา (On-Peak และ Off-Peak) ตามปริมาณหน่วยที่ใช้จริง</p>
+        <div class="formula-block" id="calcStep1"></div>
+
+        <div class="step-title"><span class="step-badge">ขั้นตอนที่ 2</span> การคำนวณค่าความต้องการพลังงาน (Demand Charge)</div>
+        <p>คำนวณโดยใช้ค่าพลังงานไฟฟ้าสูงสุดที่มิเตอร์บันทึกได้ในรอบเดือน (หน่วยเป็นกิโลวัตต์) คูณอัตราที่กำหนด</p>
+        <div class="formula-block" id="calcStep2"></div>
+
+        <div class="step-title"><span class="step-badge">ขั้นตอนที่ 3</span> ค่าบริการรายเดือนสถาบัน (Service Charge)</div>
+        <p>เป็นค่าใช้จ่ายคงที่เรียกเก็บรายเดือนตามมาตรฐานของ PEA</p>
+        <div class="formula-block" id="calcStep3"></div>
+
+        <div class="step-title"><span class="step-badge">ขั้นตอนที่ 4</span> การคำนวณค่าไฟฟ้าผันแปร (Ft Charge)</div>
+        <p>นำผลรวมของหน่วยไฟฟ้าทั้งหมดที่ใช้คูณกับอัตราค่า Ft ในรอบเดือนนั้น</p>
+        <div class="formula-block" id="calcStep4"></div>
+
+        <div class="step-title"><span class="step-badge">ขั้นตอนที่ 5</span> ยอดรวมก่อนภาษี และ ภาษีมูลค่าเพิ่ม (VAT 7%)</div>
+        <p>รวมค่าใช้จ่ายทั้ง 4 ส่วนเข้าด้วยกันเพื่อเป็นฐานในการคิดภาษีมูลค่าเพิ่ม 7% สู่ยอดสุทธิปลายทาง</p>
+        <div class="formula-block" id="calcStep5"></div>
+    </div>
+
+</div>
+
+<script>
+// โมดูลประมวลผล OCR สแกนรูปภาพบิลค่าไฟฟ้าด้วย AI
+async function processBillOCR(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    document.getElementById('previewContainer').style.display = 'block';
+    const previewImage = document.getElementById('previewImage');
+    previewImage.src = URL.createObjectURL(file);
+
+    const statusMessage = document.getElementById('statusMessage');
+    statusMessage.style.backgroundColor = '#fef3c7';
+    statusMessage.style.color = '#d97706';
+    statusMessage.innerText = "⏳ AI กำลังอ่านและดึงข้อมูลจากบิล...";
+
+    try {
+        const result = await Tesseract.recognize(file, 'tha+eng');
+        const parsedText = result.data.text;
+        
+        statusMessage.style.backgroundColor = '#dcfce7';
+        statusMessage.style.color = '#15803d';
+        statusMessage.innerText = "✅ ทำดึงข้อมูลลงฟอร์มสำเร็จ!";
+        
+        filterAndExtractMetrics(parsedText);
+    } catch (error) {
+        console.error(error);
+        statusMessage.style.backgroundColor = '#fee2e2';
+        statusMessage.style.color = '#b91c1c';
+        statusMessage.innerText = "❌ เกิดข้อผิดพลาดในการสแกนไฟล์ภาพ";
+    }
+}
+
+// ตรรกะคัดแยกและจับคู่ตัวเลขสำคัญจากบิล
+function filterAndExtractMetrics(text) {
+    const onPeakPattern = /(?:On[\s-]?Peak|พีค).*?([\d,]+)\s*(?:หน่วย|Unit)/i;
+    const onPeakMatch = text.match(onPeakPattern);
+    if (onPeakMatch) document.getElementById('onPeakUnits').value = onPeakMatch[1].replace(/,/g, '');
+
+    const offPeakPattern = /(?:Off[\s-]?Peak|ออฟพีค).*?([\d,]+)\s*(?:หน่วย|Unit)/i;
+    const offPeakMatch = text.match(offPeakPattern);
+    if (offPeakMatch) document.getElementById('offPeakUnits').value = offPeakMatch[1].replace(/,/g, '');
+
+    const demandPattern = /(?:Demand|ความต้องการพลังงานสูงสุด).*?([\d,]+\.?\d*)\s*(?:กิโลวัตต์|kW)/i;
+    const demandMatch = text.match(demandPattern);
+    if (demandMatch) document.getElementById('maxDemand').value = demandMatch[1].replace(/,/g, '');
+
+    calculateElectricityBill();
+}
+
+// ฟังก์ชันแกนหลักในการคำนวณและแสดงวิธีคิดแบบพลวัต (Dynamic Methodology)
+function calculateElectricityBill() {
+    const userType = document.getElementById('userType').value;
+    const onPeakUnits = parseFloat(document.getElementById('onPeakUnits').value) || 0;
+    const onPeakPrice = parseFloat(document.getElementById('onPeakPrice').value) || 0;
+    const offPeakUnits = parseFloat(document.getElementById('offPeakUnits').value) || 0;
+    const offPeakPrice = parseFloat(document.getElementById('offPeakPrice').value) || 0;
+    const maxDemand = parseFloat(document.getElementById('maxDemand').value) || 0;
+    const demandPrice = parseFloat(document.getElementById('demandPrice').value) || 0;
+    const serviceCharge = parseFloat(document.getElementById('serviceCharge').value) || 0;
+    const ftRate = parseFloat(document.getElementById('ftRate').value) || 0;
+
+    // ประมวลผลลัพธ์ทางคณิตศาสตร์
+    const onPeakTotal = onPeakUnits * onPeakPrice;
+    const offPeakTotal = offPeakUnits * offPeakPrice;
+    const energyChargeTotal = onPeakTotal + offPeakTotal;
+    const totalUnits = onPeakUnits + offPeakUnits;
+    const demandTotal = maxDemand * demandPrice;
+    const ftTotal = totalUnits * ftRate;
+    const subTotal = energyChargeTotal + demandTotal + serviceCharge + ftTotal;
+    const vat = subTotal * 0.07;
+    const grandTotal = subTotal + vat;
+
+    // 1. เรนเดอร์ค่าลงในตารางสรุปผลบิล
+    document.getElementById('resOnPeakUnits').innerText = onPeakUnits.toLocaleString() + " หน่วย";
+    document.getElementById('resOnPeakPrice').innerText = onPeakPrice.toFixed(4);
+    document.getElementById('resOnPeakTotal').innerText = onPeakTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    
+    document.getElementById('resOffPeakUnits').innerText = offPeakUnits.toLocaleString() + " หน่วย";
+    document.getElementById('resOffPeakPrice').innerText = offPeakPrice.toFixed(4);
+    document.getElementById('resOffPeakTotal').innerText = offPeakTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    
+    document.getElementById('resTotalUnits').innerText = totalUnits.toLocaleString() + " หน่วย";
+    document.getElementById('resEnergyChargeTotal').innerText = energyChargeTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    
+    document.getElementById('resMaxDemand').innerText = maxDemand.toLocaleString() + " kW";
+    document.getElementById('resDemandPrice').innerText = demandPrice.toFixed(2);
+    document.getElementById('resDemandTotal').innerText = demandTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    
+    document.getElementById('resServiceCharge').innerText = serviceCharge.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    
+    document.getElementById('resFtUnits').innerText = totalUnits.toLocaleString() + " หน่วย";
+    document.getElementById('resFtRate').innerText = ftRate.toFixed(4);
+    document.getElementById('resFtTotal').innerText = ftTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    
+    document.getElementById('resSubTotal').innerText = subTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    document.getElementById('resVat').innerText = vat.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+    document.getElementById('resGrandTotal').innerText = grandTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+
+    // 2. เรนเดอร์เขียนบทสรุป "วิธีการคิดคำนวณตัวเลขแบบละเอียด" (Dynamic Method Text)
+    document.getElementById('calcStep1').innerHTML = 
+        `• อัตรา On-Peak  : ${onPeakUnits.toLocaleString()} หน่วย × ${onPeakPrice.toFixed(4)} บาท = ${onPeakTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท<br>` +
+        `• อัตรา Off-Peak : ${offPeakUnits.toLocaleString()} หน่วย × ${offPeakPrice.toFixed(4)} บาท = ${offPeakTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท<br>` +
+        `➔ รวมค่าพลังงานไฟฟ้าทั้งหมด = ${energyChargeTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท`;
+
+    document.getElementById('calcStep2').innerHTML = 
+        `• สูตรคิด: ค่ากิโลวัตต์สูงสุด (${maxDemand.toLocaleString()} kW) × อัตรา Demand Charge (${demandPrice.toFixed(2)} บาท/kW)<br>` +
+        `➔ รวมค่า Demand Charge = ${demandTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท`;
+
+    document.getElementById('calcStep3').innerHTML = 
+        `• ค่าบริการคงที่รายเดือนตามเกณฑ์ประเภทผู้ใช้ไฟฟ้า = ${serviceCharge.toFixed(2)} บาท`;
+
+    document.getElementById('calcStep4').innerHTML = 
+        `• สูตรคิด: (หน่วย On-Peak + Off-Peak) × อัตรา Ft ประจำรอบ<br>` +
+        `• แทนค่า: (${onPeakUnits.toLocaleString()} + ${offPeakUnits.toLocaleString()}) หน่วย × ${ftRate.toFixed(4)} บาท<br>` +
+        `➔ รวมค่า Ft ทั้งหมด = ${ftTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท`;
+
+    document.getElementById('calcStep5').innerHTML = 
+        `• 1. ยอดรวมก่อนภาษี (Subtotal) = ค่าพลังงาน (${energyChargeTotal.toFixed(2)}) + ค่า Demand (${demandTotal.toFixed(2)}) + ค่าบริการ (${serviceCharge.toFixed(2)}) + ค่า Ft (${ftTotal.toFixed(2)}) = ${subTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท<br>` +
+        `• 2. ภาษีมูลค่าเพิ่ม (VAT 7%) = ${subTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} × 7% = ${vat.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท<br>` +
+        `➔ 3. ยอดรวมสุทธิที่ต้องชำระสิ้นเดือน = ยอดก่อนภาษี + VAT = ${grandTotal.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2})} บาท`;
+
+    // ยิงแสดงบล็อกผลลัพธ์และวิธีการคิดออกมาบนหน้าจอพร้อมกัน
+    document.getElementById('resultBox').style.display = 'block';
+    document.getElementById('methodologyBox').style.display = 'block';
+}
+</script>
+
+</body>
+</html>
